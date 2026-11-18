@@ -76,3 +76,6 @@ docker ps   # list all running containers
 # docker exec <container-name> command [options]
 docker exec <container-name> cat /etc/os-release   # see the container OS
 ```
+
+
+<img width="932" height="558" alt="docker-resource-limits" src="https://github.com/user-attachments/assets/1010a37d-0b8a-4bee-91c1-e66b16345bc2" />
