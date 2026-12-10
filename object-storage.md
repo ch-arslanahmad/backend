@@ -168,3 +168,28 @@ You can either stream the file through the app or generate a signed URL for the 
 The API URL can revoke access on the next request, while a presigned URL works until it expires
 
 So, by default use signed URLs for efficiency (with shorter expiration times), but if you need to log access or apply strict access control, additional security checks, use API URLs.
+
+## Validation of Object
+
+Validation is the server's check on what the client sent (object storage cannot validate this). Three things can be checked, and each proves a different amount:
+
+**Size:** the server counts the bytes it received. This is the most reliable check, since the client can't lie about the length of what it actually sent. Enforce it at the HTTP multipart limit and again in the service (per the module rules).
+**Declared MIME type and extension:** these are labels the client supplies. A client can name anything report.pdf and label it application/pdf. Useful as a quick filter, but they prove nothing.
+**Actual content:** the bytes themselves. The module's content checks are:
+
+- **PDF:** the file starts with %PDF.
+- **DOCX:** a ZIP archive containing Word entries such as `word/document.xml` and `[Content_Types].xml`. A ZIP signature alone is not enough, since many file types are ZIPs.
+- **CSV, Markdown, plain text:** the bytes decode as valid UTF-8 with no NUL bytes. These types have no signature, so this check cannot prove the type. It only rules out binary junk. A text file that happens to contain code or a PE header decoded as UTF-8 can still pass.
+
+There can be other types of validation such as checksums etc, but these are the most common.
+
+> [!note]
+> A checksum is a hash of the file contents, which can be used to verify the integrity of the file. It can be stored in the metadata and compared with a newly computed checksum when the file is retrieved. This can help detect if the file has been tampered with or corrupted.
+
+Sizes may be enforced at service level to enforce the rule, while the framework specific multipart limit is a hard limit on what the server will accept. The service can also enforce a minimum size, which the framework cannot do.
+
+```shell
+# Multipart file uploads (defaults: 1MB per file, 10MB per request)
+spring.servlet.multipart.max-file-size=50MB
+spring.servlet.multipart.max-request-size=100MB
+```
