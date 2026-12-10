@@ -50,3 +50,21 @@ Prefixing the key with `/` is just a convention to make it look like a folder st
 > [!important]
 > A bucket does not have folders or nested structures or buckets.
 > You may have a file at `bucket`. with key `arslan/report.pdf`. The `arslan` part of the key is not a folder, it is just a part of the key. The object storage system treats the entire key as a single string and does not interpret any part of it as a folder or directory, so the full key is `arslan/report.pdf`.
+
+## Stored Object vs Metadata Row
+
+The metadata row is a record in a database that contains information about the object, such as its key, size, creation date, MIME type, checksum, location and any custom attributes.
+
+The stored object is the actual data of the object, which can be any type of binary data, such as images, videos, documents, etc.
+
+The API never exposes all the attributes of the stored object, it only exposes what is needed, for example `stored_location` attribute is added. It can be removed and any furhter attributes can be added without affecting the stored object.
+
+This is encapsulation (data hiding).
+
+## Internal Keys vs Original Filenames
+
+We may store the original filename in the database for front-end display purposes, but we should not use it as the key for the object in the object storage to avoid duplicate filenames from multiple users, `display.pdf`. Instead, we should generate a unique internal key for each object, which can be a UUID or a hash of the file contents.
+
+So 2 students can upload `Lab 3 report.pdf` and receive a file with that name back, while the store holds it under a key the student never saw.
+
+This is to avoid collision. 2 different uploads getting the same key, which would cause one to overwrite the other.
