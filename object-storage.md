@@ -4,7 +4,7 @@ Object storage can be a storage which holds binary, blob data for example but no
 
 A blob of bytes are called an object, which are stored with a unique key. You write or read them over HTTPs. It is built for large opaque files and can be spread across many disks or servers. You can't query inside an object or edit from inside. You replace the whole thing.
 
-## Common HTTP Methods in Object Storage
+## Operations in Object Storage
 
 Object storage commonly uses the following HTTP methods to interact with objects:
 
@@ -16,11 +16,16 @@ Object storage commonly uses the following HTTP methods to interact with objects
 | **DELETE** | Delete an object        | Removes an existing object from storage.                                                  |
 | **HEAD**   | Retrieve metadata       | Returns the object's metadata without returning its actual data (body).                   |
 
-> [!NOTE] `PUT` uses an address specified by the client, whereas `POST` generally lets the server determine the resulting resource or processing behaviour.
+> [!CAUTION]
+> `PUT` writes to a caller-chosen address and replaces whatever is there, so never expose it to clients. `POST` lets the receiver decide the result and generate the key. Clients should _always_ call an application `POST` endpoint, which checks access and then writes to storage with server-held credentials.
 
 The most common approach of a object storage is AWS S3, created by Amazon. S3 (Simple Storage Service) has become a standard of object storage hence most object storage solutions are S3-compatible, like Cloudflare R2.
 
-If we want to use it locally we can by using:
+> [!important]
+> "S3-compatible" means the server accepts the same HTTP requests and follows the same rules as Amazon S3: the same paths, methods, headers, and responses. Any client compatible with S3 can talk to it.
+> Benefit of S3-compatible object storage is that you can switch between providers without changing your code, as long as the provider is S3-compatible.
+
+Some local opensource popular S3-compatible object storage solutions include:
 
 - MinIO
 - SeaweedFS
@@ -68,3 +73,26 @@ We may store the original filename in the database for front-end display purpose
 So 2 students can upload `Lab 3 report.pdf` and receive a file with that name back, while the store holds it under a key the student never saw.
 
 This is to avoid collision. 2 different uploads getting the same key, which would cause one to overwrite the other.
+
+As the recommended approach you may store the actual data in object storage & metadata in a databse. So you must decide on the order of deletion.
+Each provides its own benefit. Deleing the metadata first will make the object inaccessible, but it will still be stored in object storage. Deleting the object first will make the metadata invalid, but it will still be stored in the database.
+
+## Endpoints, credentials & path-style addressing
+
+The following configurations exist for object storage:
+
+1. **Endpoint:** the base URL of the S3 API, such as `http://seaweedfs:8333`. The backend sends every request here.
+2. **Credentials:** an access key and a secret key. Every S3 request is signed with them, so the server knows who is calling.
+3. **Addressing style:** how the bucket name appears in the URL.
+
+### Using Object Storage in Docker Compose
+
+In Docker Compose, virtual-hosted URLs fail against `seaweedfs:8333` because they turn the bucket name into a subdomain (`uni-lms.seaweedfs`), which Docker's own DNS doesn't resolve. Path-style addressing keeps the bucket in the path (`seaweedfs:8333/uni-lms/...`), so only the service name needs to resolve. Enable it with `APP_STORAGE_PATH_STYLE=true`.
+
+Virtual-hosted needs DNS entries for each bucket, which a local Docker setup usually doesn't have. That's why local S3-compatible servers often need path-style turned on.
+
+So now we would have, `http://seaweedfs:8333/uni-lms/42/report.pdf`
+
+- **Host:** `seaweedfs:8333`
+- **Bucket:** `uni-lms`
+- **Key:** `42/report.pdf`
