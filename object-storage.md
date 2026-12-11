@@ -167,7 +167,7 @@ You can either stream the file through the app or generate a signed URL for the 
 
 The API URL can revoke access on the next request, while a presigned URL works until it expires
 
-So, by default use signed URLs for efficiency (with shorter expiration times), but if you need to log access or apply strict access control, additional security checks, use API URLs.
+Choose based on requirenments. Use signed URLs for efficiency (with shorter expiration times) less bandwidth usage, but if you need to log access or apply strict access control, additional security check, apply checks at download time or revoke access quickly, use API URLs.
 
 ## Validation of Object
 
@@ -193,3 +193,39 @@ Sizes may be enforced at service level to enforce the rule, while the framework 
 spring.servlet.multipart.max-file-size=50MB
 spring.servlet.multipart.max-request-size=100MB
 ```
+
+## Error Mapping
+
+The application maps errors to HTTP codes as follows:
+
+- **400:** the client sent something invalid (missing file, too large, disallowed type). Caught by the framework or the service.
+- **401:** not logged in (unauthenticated). Checked before any lookup.
+- **403:** logged in, but not allowed (forbidden) to access this file. Checked after the record lookup.
+- **404:** the record or the bytes don't exist (not found).
+- **409:** a delete is blocked because a parent still references the file (conflict).
+- **5xx:** a storage or server fault. Never mapped to 404 .
+
+## Race Conditions
+
+Race conditions can occur when multiple requests try to access or modify the same object simultaneously. This can lead to inconsistent states or unexpected behavior. To prevent race conditions, you can implement locking mechanisms, versioning, or optimistic concurrency control.
+
+This is the main problem with concurrent access to object storage. The application must handle these cases and ensure that the operations are atomic and consistent.
+
+This can cause problems while deleting & attaching (overwrite upload) at once on file 318.
+
+The delete operation checks the row is referenced. It is not.
+The attach operation checks the row exists. It is.
+The attach inserts a reference from a submission to 318.
+The delete deletes row 318.
+
+Now the submission points to a non-existent file. The app must handle this case and ensure that the operations are atomic and consistent.
+
+Each operation is correct in isolation, but the combination of them leads to an inconsistent state. The app must handle these cases and ensure that the operations are atomic and consistent.
+
+To avoid that we may use a lock on the file while deleting or attaching. This will prevent other operations from accessing the file until the lock is released, & using a transaction to ensure that the operations are atomic and consistent.
+
+## Cleanup of Orphaned Objects
+
+Upload runs in steps: `PUT` the bytes, then `INSERT` the row. If the process crashes between those steps, the bytes stay in the bucket with no row pointing to them. Those are the orphan bytes. Nothing in the app can reach them, and the crash prevented the compensating delete from running.
+
+A reconciliation (cleaning) job is a background process that finds these leftovers. It lists the objects in the bucket and deletes any with no matching stored_location in file_record.
