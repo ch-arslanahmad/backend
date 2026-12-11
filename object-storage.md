@@ -41,20 +41,19 @@ MinIO is no longer opensource & was archived. Before this development, it was th
 An Object has the following parts.
 
 1. **Bucket**: A container for storing objects. Each bucket has a unique name within the object storage system and can contain multiple objects.
-2. **Key**: A unique identifier for each object within a bucket. The key is used to retrieve the object, a unique ID or actual file name. It is often represented as a path-like string, such as `/folder/subfolder/objectname`.
+2. **Key**: A unique, randomly generated identifier for each object within a bucket. The key is used to retrieve the object, for example `obj_7f3a...`.
 
 > [!note]
-> A key can be a filename however it can cause problems if 2 people upload a file with the same name. So it is better to use a unique ID as a key instead of a filename or a way for the object key to be unique (for example, storing actual filename in DB with key).
+> Do not use the original filename as the key. Store it in the database for display, and use a random ID (such as a UUID) for the object key.
 
 3. **Metadata**: Information about the object, such as its size, creation date, and any custom attributes.
 
 4. **Object Bytes / Data**: The actual data of the object, which can be any type of binary data, such as images, videos, documents, etc.
 
-Prefixing the key with `/` is just a convention to make it look like a folder structure, but it is not actually a folder.
+A key may contain `/` characters, but the object storage system treats the entire key as one string; `/` does not create a directory.
 
 > [!important]
-> A bucket does not have folders or nested structures or buckets.
-> You may have a file at `bucket`. with key `arslan/report.pdf`. The `arslan` part of the key is not a folder, it is just a part of the key. The object storage system treats the entire key as a single string and does not interpret any part of it as a folder or directory, so the full key is `arslan/report.pdf`.
+> A bucket does not have folders or nested structures or buckets. For example, `reports/obj_7f3a` is one key string; `reports/` is only a prefix, not a folder.
 
 ## Stored Object vs Metadata Row
 
@@ -68,40 +67,35 @@ This is encapsulation (data hiding).
 
 ## Internal Keys vs Original Filenames
 
-We may store the original filename in the database for front-end display purposes, but we should not use it as the key for the object in the object storage to avoid duplicate filenames from multiple users, `display.pdf`. Instead, we should generate a unique internal key for each object, which can be a UUID or a hash of the file contents.
+We may store the original filename in the database for display purposes, but we should not use it as the object key because different users may upload files with the same name. Generate a random internal key, such as a UUID, for each upload. A content hash is not suitable as a unique key when each upload is independently owned: identical files would share a key, so deleting one could delete bytes still referenced by another row.
 
-So 2 students can upload `Lab 3 report.pdf` and receive a file with that name back, while the store holds it under a key the student never saw.
+The user can still receive the original filename while the object store holds the bytes under an internal key.
 
-This is to avoid collision. 2 different uploads getting the same key, which would cause one to overwrite the other.
-
-As the recommended approach you may store the actual data in object storage & metadata in a databse. So you must decide on the order of deletion.
-Each provides its own benefit. Deleing the metadata first will make the object inaccessible, but it will still be stored in object storage. Deleting the object first will make the metadata invalid, but it will still be stored in the database.
+Store the bytes in object storage and their metadata in a database. Delete the metadata row first, then delete the object. Object-first deletion leaves a database row pointing to missing bytes, which is a dangling row and must never exist. Row-first deletion can leave an orphaned object if storage deletion fails; the cleanup job can remove it later.
 
 ## Endpoints, credentials & path-style addressing
 
 The following configurations exist for object storage:
 
-1. **Endpoint:** the base URL of the S3 API, such as `http://seaweedfs:8333`. The backend sends every request here.
-2. **Credentials:** an access key and a secret key. Every S3 request is signed with them, so the server knows who is calling.
+1. **Endpoint:** the base URL of the S3 API, such as `http://seaweedfs:8333` (`http://<storage-service>:<port>`). The backend sends every request here. In Docker Compose, a container reaches another service by its service name and port; `localhost` refers to the current container, not the other service.
+2. **Credentials:** an access key and a secret key. Every S3 request is signed with them. Keep these credentials on the server: anyone holding the secret can sign requests to write or delete objects.
 3. **Addressing style:** how the bucket name appears in the URL.
 
 ### Using Object Storage in Docker Compose
 
-In Docker Compose, virtual-hosted URLs fail against `seaweedfs:8333` because they turn the bucket name into a subdomain (`uni-lms.seaweedfs`), which Docker's own DNS doesn't resolve. Path-style addressing keeps the bucket in the path (`seaweedfs:8333/uni-lms/...`), so only the service name needs to resolve. Enable it with `APP_STORAGE_PATH_STYLE=true`.
+In Docker Compose, the backend can resolve another container by its Compose service name, such as `seaweedfs`. With virtual-hosted addressing, the bucket is added to the hostname, producing a host like `<bucket>.seaweedfs`. Docker Compose does not automatically create a DNS name for each bucket subdomain, so that hostname usually will not resolve. Path-style addressing keeps the hostname as `seaweedfs` and puts the bucket in the URL path instead, so Docker only needs to resolve the service name. Virtual-hosted addressing can work if DNS is configured for the bucket subdomains; the exact addressing setting depends on the client and storage provider.
 
-Virtual-hosted needs DNS entries for each bucket, which a local Docker setup usually doesn't have. That's why local S3-compatible servers often need path-style turned on.
-
-So now we would have, `http://seaweedfs:8333/uni-lms/42/report.pdf`
-
-- **Host:** `seaweedfs:8333`
-- **Bucket:** `uni-lms`
-- **Key:** `42/report.pdf`
+For example, a path-style URL has this shape: `http://seaweedfs:8333/<bucket>/<key>`. The specific service name, port, bucket, key, and client setting belong to the deployment configuration.
 
 > [!note]
 > You must persist data while using docker and you do it by mounting a volume to the container. Otherwise, all data will be lost when the container is removed.
 
 > [!CAUTION]
 > `docker compose down` stops and removes the containers but keeps named volumes. `docker compose down -v` also deletes them. Objects survive the first command and are lost with the second.
+
+### Bucket Operations
+
+Create a bucket before storing objects in it. A missing object and a missing bucket are different storage errors: `NoSuchKey` means the bucket exists but the requested object does not; `NoSuchBucket` means the bucket itself does not exist. Deleting a key that is already missing succeeds, so object deletion can be retried safely.
 
 ### Atomicity of Operations
 
@@ -111,7 +105,7 @@ In this mechanism, two systems are involved:
 
 For example in an upload operation, there are 2 steps:
 
-- an `INSERT` into the DB (PostgreSQL) and a `PUT` to Object Storage (SeaweedFS). Nothing makes them succeed or fail together.
+- an `INSERT` into the database and a `PUT` to object storage. Nothing makes them succeed or fail together.
 
 Either step can succeed while the other fails, and the app runs them one after the other. A crash can also happen between them.
 
@@ -128,7 +122,7 @@ Atomicity is not guaranteed, so the app must handle failures and clean up after 
 
 Store the object first and then the metadata.
 
-1. If the `PUT` succeeds and the `INSERT` fails, delete the bytes just stored, then return the error. If that delete also fails, log the key, then return the error.
+1. If the `PUT` succeeds and the `INSERT` fails, delete the bytes just stored, then return the error. If that delete also fails, log the key, then return the error. The key is the only handle on the orphaned object, so it is needed to find and clean up those bytes later.
 2. If the `PUT` fails, no row is inserted. If the failure was a timeout, the bytes may still exist, so treat the key as possibly stored and apply the same cleanup.
 
 ## Authorization by Relationship
@@ -148,7 +142,7 @@ The app checks the caller's identity and relationship to the file, then either r
 
 You can either stream the file through the app or generate a signed URL for the client to download directly from object storage. The latter is more efficient, but the former allows the app to log access and apply additional checks.
 
-- **Signed URL:** A signed URL is a temporary URL that grants access to a specific object in object storage. It is generated by the app and includes a signature that proves the caller is authorized to access the object. The signature is valid for a limited time, after which the URL expires and can no longer be used to access the object.
+- **Signed URL:** A signed URL is a temporary URL that grants access to a specific object in object storage. Its signature proves the URL was issued by someone holding the storage credentials. Anyone holding the URL can use it until it expires.
 
 1. Browser requests your API.
 2. Backend authenticates the user.
@@ -167,7 +161,7 @@ You can either stream the file through the app or generate a signed URL for the 
 
 The API URL can revoke access on the next request, while a presigned URL works until it expires
 
-Choose based on requirenments. Use signed URLs for efficiency (with shorter expiration times) less bandwidth usage, but if you need to log access or apply strict access control, additional security check, apply checks at download time or revoke access quickly, use API URLs.
+Choose based on requirements. Use signed URLs when the client can download directly from storage: the bytes still cross the network, but they skip the backend. If you need to log access, apply checks at download time, or revoke access quickly, use API URLs.
 
 ## Validation of Object
 
@@ -186,9 +180,11 @@ There can be other types of validation such as checksums etc, but these are the 
 > [!note]
 > A checksum is a hash of the file contents, which can be used to verify the integrity of the file. It can be stored in the metadata and compared with a newly computed checksum when the file is retrieved. This can help detect if the file has been tampered with or corrupted.
 
-Sizes may be enforced at service level to enforce the rule, while the framework specific multipart limit is a hard limit on what the server will accept. The service can also enforce a minimum size, which the framework cannot do.
+The framework-specific multipart configuration sets hard limits on what the server accepts, usually a maximum size per file and a maximum total request size. The service should also check each uploaded file against the size rule required by the application. Keep the framework limits high enough to allow valid requests, while the service enforces the application rule.
 
-```shell
+For example, Spring Boot configures these limits with:
+
+```properties
 # Multipart file uploads (defaults: 1MB per file, 10MB per request)
 spring.servlet.multipart.max-file-size=50MB
 spring.servlet.multipart.max-request-size=100MB
@@ -211,21 +207,19 @@ Race conditions can occur when multiple requests try to access or modify the sam
 
 This is the main problem with concurrent access to object storage. The application must handle these cases and ensure that the operations are atomic and consistent.
 
-This can cause problems while deleting & attaching (overwrite upload) at once on file 318.
+This can cause problems when deleting a file row while another operation links that existing row to a parent.
 
-The delete operation checks the row is referenced. It is not.
-The attach operation checks the row exists. It is.
-The attach inserts a reference from a submission to 318.
-The delete deletes row 318.
+The delete operation checks for parent references and finds none.
+The link operation checks that the row exists.
+The link operation adds a reference from a parent to the row.
+The delete operation deletes the row.
 
-Now the submission points to a non-existent file. The app must handle this case and ensure that the operations are atomic and consistent.
+Now the parent points to a non-existent file. Each operation may be correct in isolation, but together they create an inconsistent state.
 
-Each operation is correct in isolation, but the combination of them leads to an inconsistent state. The app must handle these cases and ensure that the operations are atomic and consistent.
-
-To avoid that we may use a lock on the file while deleting or attaching. This will prevent other operations from accessing the file until the lock is released, & using a transaction to ensure that the operations are atomic and consistent.
+Both link and delete must take a lock on the file row. The delete's parent-reference check and the link's row check and parent update must run under that lock, and the lock must be held until the transaction commits. This prevents a link from being added between the delete check and commit, and prevents deletion between a link check and commit.
 
 ## Cleanup of Orphaned Objects
 
 Upload runs in steps: `PUT` the bytes, then `INSERT` the row. If the process crashes between those steps, the bytes stay in the bucket with no row pointing to them. Those are the orphan bytes. Nothing in the app can reach them, and the crash prevented the compensating delete from running.
 
-A reconciliation (cleaning) job is a background process that finds these leftovers. It lists the objects in the bucket and deletes any with no matching stored_location in file_record.
+A reconciliation (cleaning) job is a background process that finds these leftovers. It lists objects in the bucket and deletes only objects that have no matching `stored_location` in `file_record` and are older than a grace period. The grace period gives an in-progress upload time to insert its row; without it, the job could delete the bytes after `PUT` but before the row is created.
