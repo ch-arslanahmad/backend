@@ -78,6 +78,8 @@ const stack = new cdk.Stack(app, 'MyStack');
 const bucket = new s3.Bucket(stack, 'MyBucket'); // defines & represent the s3 bucket (a resource)
 ```
 
+## Getting Started
+
 Install node & npm. Then install `aws-cdk` via `npm` (the easiest out of box way to install the CLI),
 
 ```sh
@@ -115,5 +117,64 @@ cdk synth # synthesize
 
 > [!important]  
 > It generates the CloudFormation representation of your infrastructure. It doesn't deploy those resources.  
+
+### Configuring AWS Authentication
+
+Install AWS CLI
+
+```bash
+mise use -g aws-cli@latest # omarchy
+sudo pacman -S aws-cli-v2 # arch
+```
+
+For different OS and better guide see the [official site](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+
+Then login via `aws-cli`
+
+```bash
+aws login
+aws login --remote # sometimes this works better however manual ( copy link, and paste code )
+```
+
+<img width="782" height="373" alt="image" src="https://github.com/user-attachments/assets/841aaac6-3aa0-4146-97f3-265647575d51" />
+
+### Configure VPC
+
+For a stack, it must have a VPC, even if you use a default VPC, you must define it in the file.
+
+For example,
+
+```ts
+import { Duration, Stack, StackProps } from "aws-cdk-lib/core";
+import { Construct } from "constructs";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+
+export class JenkinsStack extends Stack {
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props);
+
+    // using default VPC for Jenkins stack, you can also create a new VPC if needed
+    const vpc = ec2.Vpc.fromLookup(this, "DefaultVpc", {
+      isDefault: true,
+    });
+  }
+}
+```
+
+You may even define your own custom VPC,
+
+```ts
+const vpc = new ec2.Vpc(this, 'RecruitlyVpc', {
+  maxAzs: 1,
+  natGateways: 0,
+  subnetConfiguration: [
+    {
+      name: 'Public',
+      subnetType: ec2.SubnetType.PUBLIC,
+      cidrMask: 24,
+    },
+  ],
+});
+```
 
 
