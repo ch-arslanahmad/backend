@@ -80,6 +80,9 @@ const bucket = new s3.Bucket(stack, 'MyBucket'); // defines & represent the s3 b
 
 ## Getting Started
 
+We will learn about `aws-cdk` by implementing CI/CD of Jenkins in [recruitely](https://github.com/ch-arslanahmad/recruitly). This may or may not be a general doc to learn aws-cdk.
+
+
 Install node & npm. Then install `aws-cdk` via `npm` (the easiest out of box way to install the CLI),
 
 ```sh
@@ -177,4 +180,82 @@ const vpc = new ec2.Vpc(this, 'RecruitlyVpc', {
 });
 ```
 
+### Setup Security Groups
 
+You must setup security groups for the instances.
+
+AWS **security groups** are virtual firewalls that control *inbound* (data/request you recieve) and *outbound* (data/request you send) network traffic for associated resources (like EC2 instances) at the instance/network-interface level.
+
+They are **stateful** (inbound connection from a port is allowed, the response is automatically allowed back out & vice versa), **allow-only** (no explicit deny rules), and cost nothing extra.
+
+I added the following security groups in the `JenkinsStack` class constructor method.
+
+```ts
+
+  // === Security Groups ===
+
+    const jenkinsSg = new ec2.SecurityGroup(this, "JenkinsSecurityGroup", {
+      vpc,
+      description: "Security group for Jenkins",
+      allowAllOutbound: true,
+    });
+
+    // port 22 and 8080 allowed to access from outside (jenkins)
+    jenkinsSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(22), "SSH"); // formal word for inbound is ingress
+    jenkinsSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(8080), "Jenkins"); // inbound rule
+
+    const sonarSg = new ec2.SecurityGroup(this, "SonarQubeSecurityGroup", {
+      vpc,
+      description: "Security group for SonarQube",
+      allowAllOutbound: true,
+    });
+
+    // port 22 and 9000 allowed to access from outside (sonarqube)
+    sonarSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(22), "SSH");
+    sonarSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(9000), "SonarQube");
+
+    const dockerSg = new ec2.SecurityGroup(this, "DockerSecurityGroup", {
+      vpc,
+      description: "Security group for Docker deployment host",
+      allowAllOutbound: true,
+    });
+
+    // port 22 and 9000 allowed to access from outside (docker)
+    dockerSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(22), "SSH");
+    dockerSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), "HTTP");
+
+```
+
+After adding this verify if the added security groups code is correct, run the following,
+
+```bash
+npm run build
+cdk synth
+```
+> [!important]
+> Make sure you are in the folder when running this.
+
+
+
+<img width="907" height="1011" alt="image" src="https://github.com/user-attachments/assets/930c96a3-499b-419a-848d-73e8051273a5" />
+
+### Setup SSH Keypair
+
+Now we need SSH pair key to link with EC2 instances so we can use that pair to SSH into any of the instances.
+
+You may create it from AWS website,
+
+<img width="1869" height="868" alt="image" src="https://github.com/user-attachments/assets/7e3b9118-e702-4f10-b536-4d4db9a9fadd" />
+
+Get the SSH key via CLI,
+```shell
+aws ec2 create-key-pair \
+  --region us-east-1 \
+  --key-name recruitly-key \
+  --query 'KeyMaterial' \
+  --output text > ~/.ssh/recruitly-key.pem
+
+chmod 400 ~/.ssh/recruitly-key.pem # not needed if using Windows
+```
+
+ANd there may be other ways but these are 2 most common.
