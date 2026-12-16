@@ -86,3 +86,34 @@ cdk --version
 cdk --help
 cdk init --list # list all templates of the cdk
 ```
+To initialize the app following `sample-app` template.
+
+```sh
+cdk init sample-app --language typescript
+```
+<img width="891" height="737" alt="image" src="https://github.com/user-attachments/assets/72365036-fab2-4c16-98e7-f339cb726a90" />
+
+
+It initializes the project in the current directory instead of creating a new like `npm`.
+
+You would have the following structure:  
+
+<img width="498" height="308" alt="image" src="https://github.com/user-attachments/assets/854f0cd6-1dfc-4528-8b1f-7b858902d03f" />
+
+* `bin/`, starts the CDK App, basically project entry point  
+* `lib/`, defines the infrastructure, like i have `jenkins-stack.ts` file, which will tell all the resources and infrastructure does this stack handle  
+* `tests/`, testing of the infrastructure  
+* `cdk.json`, tells how to run the application
+
+Other files are basic typescript artifacts.
+
+We may use the following command to convert the code into a Cloudformation template.
+
+```sh
+cdk synth # synthesize
+```
+
+> [!important]  
+> It generates the CloudFormation representation of your infrastructure. It doesn't deploy those resources.  
+
+
