@@ -258,4 +258,75 @@ aws ec2 create-key-pair \
 chmod 400 ~/.ssh/recruitly-key.pem # not needed if using Windows
 ```
 
-ANd there may be other ways but these are 2 most common.
+And there may be other ways but these are 2 most common. You may also create SSH pairs via code however they are not saved to disk and you may need to install them later on.
+
+Now in our case, CDK should reference the existing SSH pair; it should not create a new pair or handle your private key. The private key stays on your machine.
+
+We add the following to the constructor,
+
+```ts
+const keyPair = ec2.KeyPair.fromKeyPairName(
+  this,
+  "DevopsKeyPair",
+  "devops-key",
+);
+```
+
+### Select ISO
+
+An AMI is the machine image EC2 uses to create an instance. We want  Ubuntu 24.04 (Cannonical) image, and we’ll use the same selection for all three servers.
+Add this inside the constructor, after the key-pair reference:
+
+```ts
+const ubuntu2404 = ec2.MachineImage.lookup({
+  name: "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*",
+  owners: ["099720109477"],
+});
+```
+
+The owner ID restricts the lookup to Canonical, no third-party ISOs.
+
+### Setup Instaces 
+
+Now setup an instance with:
+- VPC, VPC subnets
+- image
+- security group
+- SSH key pair
+- 
+
+```ts
+    const publicSubnets = { subnetType: ec2.SubnetType.PUBLIC }; // create a public subnet for the instances
+
+    const jenkins = new ec2.Instance(this, "JenkinsInstance", {
+      vpc,
+      vpcSubnets: publicSubnets,
+      instanceType: new ec2.InstanceType("t3.micro"),
+      machineImage: ubuntu2404,
+      securityGroup: jenkinsSg,
+      keyPair,
+      associatePublicIpAddress: true, // public IP to be assigned to this instance
+      blockDevices: [
+        {
+          deviceName: "/dev/sda1",
+          volume: ec2.BlockDeviceVolume.ebs(8, {
+            volumeType: ec2.EbsDeviceVolumeType.GP3,
+            encrypted: true,
+          }),
+        },
+      ],
+    });
+// we then create docker + sonarcube instance
+```
+
+You may add the following to get the public IP of the instances created,
+
+```ts
+    new CfnOutput(this, "JenkinsPublicIp", {
+      value: jenkins.instancePublicIp,
+    });
+```
+
+[View Jenkins Stack Implementation (Lines 85–140)](https://github.com/ch-arslanahmad/recruitly/blob/jenkins-ci/cd/infra/jenkins/lib/jenkins-stack.ts#L85-L140)
+
+
