@@ -1,0 +1,88 @@
+# **AWS CDK (Cloud Development Kit)**
+
+AWS Cloud Development Kit (AWS CDK) is an open-source Infrastructure as Code (IaC) framework that allows developers to define and provision AWS infrastructure using general-purpose programming languages.
+
+Basically you write the code and using that code you can create EC2 instances with configured settings, S3 buckets or any other AWS infrastructure. Fundamentally, developers can define infrastructure programmatically and manage it through version control.
+
+It supports TypeScript, JavaScript, Python, Java, C# and Go.
+
+## **Infrastructure as Code**
+
+Infrastructure as Code is the practice of defining, provisioning and managing infrastructure through code rather than manual processes.
+
+Infrastructure includes but not limited to:
+
+* Virtual Machines (EC2 instances)  
+* Databases (RDS)  
+* Storage Buckets (S3)  
+* Virtual Networks (VPC)
+
+
+### **How AWS CDK works**
+
+AWS CDK only provides the interface to write infrastructure as code to create AWS infrastructure, resources and services.  
+It only creates the template which the AWS service AWS CloudFormation uses as a template to create those resources.
+
+AWS CloudFormation is also an IaaS as it uses JSON and YAML file to define & manage AWS resources however CDK allows you to do that via general purpose programming languages.  
+
+```mermaid
+flowchart TD
+    A["<b>AWS CDK</b><br/>Define infrastructure using programming languages"]
+    B["<b>CloudFormation Template (JSON/YAML)</b><br/>Declarative infrastructure definition"]
+    C["<b>AWS CloudFormation Service</b><br/>Executes the required AWS resource operations"]
+    D["<b>Actual AWS Infrastructure</b><br/>Resources created, updated or deleted"]
+
+    A -->|Synthesis| B
+    B -->|Deployment| C
+    C --> D
+
+```
+
+## **Core CDK Concepts**
+
+### **App**
+
+The **App** is the root/container of your entire CDK program.
+
+Your app can contain one or more stacks.
+
+It is the whole CDK application.
+
+### **Stack**
+
+A stack is a single unit of deployable collection of AWS resources. You deploy a stack. Stack is what CDK converts into a CloudFormation template which creates a Cloudformation Stack managing the resources defined in the stack.
+
+### **Resource**
+
+A **resource** is an actual piece of AWS infrastructure you want to exist like an EC2 instance, storage bucket (S3). 
+
+Resources are what is created in a stack.
+
+### **Construct**
+
+A **Construct** is an abstract term and is a basic building block for representing infrastructure (resources) in code.
+
+In code it would look as following,
+
+```ts
+import * as cdk from 'aws-cdk-lib';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+
+// 1. APP
+const app = new cdk.App();
+// 2. STACK
+const stack = new cdk.Stack(app, 'MyStack');
+
+
+// 3. CONSTRUCT
+const bucket = new s3.Bucket(stack, 'MyBucket'); // defines & represent the s3 bucket (a resource)
+```
+
+Install node & npm. Then install `aws-cdk` via `npm` (the easiest out of box way to install the CLI),
+
+```sh
+npm install -g aws-cdk # install AWS CDK 
+cdk --version
+cdk --help
+cdk init --list # list all templates of the cdk
+```
